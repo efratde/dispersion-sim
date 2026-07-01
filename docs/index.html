@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Brackmoor Chemical Park — Atmospheric Dispersion Simulator</title>
+    <link rel="icon" href="data:,">
+
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="vendor/leaflet/leaflet.css" />
+
+    <!-- App CSS -->
+    <link rel="stylesheet" href="css/main.css?v=16">
+    <link rel="stylesheet" href="css/map.css?v=16">
+    <link rel="stylesheet" href="css/panels.css?v=16">
+    <link rel="stylesheet" href="css/mobile.css?v=16">
+</head>
+<body>
+    <!-- Top bar -->
+    <header id="top-bar">
+        <div class="bar-left">
+            <h1>Brackmoor Dispersion Simulator</h1>
+            <span class="version">demo</span>
+        </div>
+        <div class="bar-center" id="status-bar">
+            <span id="status-text">Loading...</span>
+        </div>
+        <div class="bar-right">
+            <select id="layer-select" title="Map tiles">
+                <option value="satellite">Satellite</option>
+                <option value="topo">Topographic</option>
+                <option value="osm" selected>OpenStreetMap</option>
+            </select>
+        </div>
+    </header>
+
+    <!-- Main layout: sidebar + map -->
+    <div id="main-container">
+        <!-- Left sidebar -->
+        <aside id="sidebar">
+            <!-- Scenario selector -->
+            <section class="panel" id="scenario-panel">
+                <h2>Scenario</h2>
+                <select id="scenario-select">
+                    <option value="">-- Select --</option>
+                </select>
+
+                <!-- Scenario controls -->
+                <div class="scenario-controls" id="planning-controls">
+                    <label>Weather Conditions
+                        <select id="weather-scenario">
+                            <optgroup label="Dangerous">
+                                <option value="winter_inversion">❄️ Winter Night Inversion</option>
+                                <option value="calm_night">🌙 Calm Stable Night</option>
+                            </optgroup>
+                            <optgroup label="Typical">
+                                <option value="autumn_transition" selected>🍂 Autumn Transition</option>
+                                <option value="strong_wind">💨 Strong Wind Event</option>
+                            </optgroup>
+                            <optgroup label="Favorable">
+                                <option value="summer_breeze">☀️ Summer Afternoon Breeze</option>
+                                <option value="convective_day">🌤️ Daytime Convective</option>
+                            </optgroup>
+                        </select>
+                    </label>
+                    <div id="weather-info" class="weather-info"></div>
+                    <!-- Custom overrides (shown when scenario=custom) -->
+                    <div id="custom-overrides" class="hidden">
+                        <label>Month
+                            <select id="plan-month">
+                                <option value="1">January</option><option value="2">February</option>
+                                <option value="3" selected>March</option><option value="4">April</option>
+                                <option value="5">May</option><option value="6">June</option>
+                                <option value="7">July</option><option value="8">August</option>
+                                <option value="9">September</option><option value="10">October</option>
+                                <option value="11">November</option><option value="12">December</option>
+                            </select>
+                        </label>
+                        <label>Hour (0-23) <input type="number" id="custom-hour" min="0" max="23" step="1" value="16"></label>
+                        <label>Wind speed (m/s) <input type="number" id="custom-ws" min="0" max="30" step="0.5" placeholder="auto"></label>
+                        <label>Wind from (deg) <input type="number" id="custom-wd" min="0" max="360" step="5" placeholder="auto"></label>
+                        <label>Stability
+                            <select id="custom-stability">
+                                <option value="">Auto</option>
+                                <option value="A">A — Very Unstable</option>
+                                <option value="B">B — Moderately Unstable</option>
+                                <option value="C">C — Slightly Unstable</option>
+                                <option value="D">D — Neutral</option>
+                                <option value="E">E — Stable</option>
+                                <option value="F">F — Very Stable</option>
+                            </select>
+                        </label>
+                    </div>
+                    <!-- Climate context display -->
+                    <div id="climate-context" class="climate-context hidden">
+                        <canvas id="wind-rose-canvas" width="140" height="140"></canvas>
+                        <div class="climate-stats" id="climate-stats"></div>
+                    </div>
+                </div>
+
+                <!-- Resolution fixed at 250m -->
+                <input type="hidden" id="resolution-select" value="250">
+
+                <button id="run-btn" class="primary-btn">Run Scenario</button>
+                <div id="run-progress" class="hidden">
+                    <div class="spinner"></div>
+                    <span>Computing...</span>
+                </div>
+                <button id="export-btn" class="secondary-btn" onclick="App.exportResults()">Export JSON</button>
+            </section>
+
+            <!-- Scenario info -->
+            <section class="panel hidden" id="info-panel">
+                <h2>Scenario Info</h2>
+                <div id="scenario-info"></div>
+            </section>
+
+            <!-- Timeline -->
+            <section class="panel hidden" id="timeline-panel">
+                <h2>Timeline</h2>
+                <div class="timeline-controls">
+                    <button id="play-btn" title="Play/Pause">&#9654;</button>
+                    <input type="range" id="time-slider" min="0" max="100" value="0">
+                    <span id="time-label">T+0:00</span>
+                    <select id="speed-select">
+                        <option value="1">1x</option>
+                        <option value="2" selected>2x</option>
+                        <option value="4">4x</option>
+                        <option value="8">8x</option>
+                    </select>
+                </div>
+            </section>
+
+            <!-- Location exposure list -->
+            <section class="panel hidden" id="exposure-panel">
+                <h2>Location Exposure</h2>
+                <div id="exposure-list"></div>
+            </section>
+
+            <!-- Protocol -->
+            <section class="panel hidden" id="protocol-panel">
+                <h2>Response Protocol</h2>
+                <div id="protocol-body"></div>
+            </section>
+
+            <!-- Layer toggles -->
+            <section class="panel" id="layers-panel">
+                <h2>Layers</h2>
+                <label><input type="checkbox" id="toggle-contours" checked> Contours (ERPG)</label>
+                <label><input type="checkbox" id="toggle-deposition"> Ground deposition</label>
+                <label><input type="checkbox" id="toggle-toxic-load"> Cumulative toxic load</label>
+                <label><input type="checkbox" id="toggle-locations" checked> Settlements</label>
+                <label><input type="checkbox" id="toggle-monitoring" checked> Monitoring stations</label>
+                <label><input type="checkbox" id="toggle-wind" checked> Wind compass</label>
+            </section>
+
+            <p class="demo-note" style="margin:10px 8px 4px;font-size:11px;line-height:1.45;color:#8a93a0;">
+                Portfolio demonstration — fictional facility, synthetic data, no real hazard assessment.
+                Dispersion is computed live in your browser.
+            </p>
+        </aside>
+
+        <!-- Map -->
+        <div id="map"></div>
+    </div>
+
+    <!-- Leaflet JS (vendored locally — self-contained, no CDN dependency) -->
+    <script src="vendor/leaflet/leaflet.js"></script>
+    <!-- d3 v7 — marching-squares contour extraction for the live plume (vendored) -->
+    <script src="vendor/d3/d3.min.js"></script>
+
+    <!-- App JS -->
+    <script src="js/synthetic.js?v=1"></script>
+    <script src="js/dispersion.js?v=1"></script>
+    <script src="js/utils.js?v=16"></script>
+    <script src="js/api.js?v=1"></script>
+    <script src="js/map.js?v=17"></script>
+    <script src="js/timeline.js?v=16"></script>
+    <script src="js/panels.js?v=16"></script>
+    <script src="js/charts.js?v=16"></script>
+    <script src="js/protocol.js?v=16"></script>
+    <script src="js/monitoring.js?v=16"></script>
+    <script src="js/climatology.js?v=16"></script>
+    <script src="js/app.js?v=17"></script>
+</body>
+</html>
